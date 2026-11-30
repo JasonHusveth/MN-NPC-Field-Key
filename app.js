@@ -477,12 +477,24 @@ function systemTab() {
     ${st.letter === 'B' || st.letter === 'D' ? '<p class="muted">DNR note: sparsely wooded Acid Peatlands and Forested Rich Peatlands can be keyed with either the wetland forest (B) or wetland open (D) keys.</p>' : ''}</div>${cols}</section>`;
 }
 // key species list with what was recorded (layer and abundance qualifiers as printed: U = understory, C = canopy)
-const spLabel = sp => `${esc(sp.c)}${sp.l ? ` <span class="muted">(${sp.l === 'U' ? 'understory' : sp.l === 'C' ? 'canopy' : esc(sp.l)})</span>` : ''}${sp.q ? ` <span class="muted">${esc(sp.q)}</span>` : ''}`;
+// scientific name shown as MNTaxa 2026 when the key species maps to one taxon; otherwise as printed in the guide
+let MNT_NAME = null;
+const sciFor = sp => {
+  if (!MNT_NAME) { MNT_NAME = new Map(); for (const x of D.species) if (!MNT_NAME.has(x.k) || x.r === 'species') MNT_NAME.set(x.k, x.n.split(' ').slice(0, 2).join(' ')); }
+  const ks = Array.isArray(sp.k) ? sp.k : String(sp.k || '').split('|');
+  return ks.length === 1 && MNT_NAME.has(ks[0]) ? MNT_NAME.get(ks[0]) : sp.s || '';
+};
+const sciHtml = n => `<i>${esc(n).replace(/ (spp?\.|var\.|subsp\.|ssp\.|f\.|&amp;|and|or) /g, '</i> $1 <i>').replace(/ (spp?\.)$/, '</i> $1<i>')}</i>`.replace(/<i><\/i>/g, '');
+const spLabel = sp => `${esc(sp.c)}${sciFor(sp) ? ` (${sciHtml(sciFor(sp))})` : ''}${sp.l ? ` <span class="muted">(${sp.l === 'U' ? 'understory' : sp.l === 'C' ? 'canopy' : esc(sp.l)})</span>` : ''}${sp.q ? ` <span class="muted">${esc(sp.q)}</span>` : ''}`;
 function coupletSpecies(st, idx) {
   const rows = st.leads.flatMap(l => (l.sp || []).map(sp => ({ sp, lead: l.id, rec: keySpeciesPresent(sp, idx) })));
   if (!rows.length) return '';
   const n = rows.filter(r => r.rec).length;
-  return `<details${n === 0 ? ' open' : ''}><summary>Key species at this couplet (${n} of ${rows.length} recorded)</summary><div style="overflow-x:auto"><table class="kt"><tr><th>Species</th><th>Points</th><th>Toward</th></tr>${rows.map(r => `<tr class="${r.rec ? 'rec' : ''}"><td>${r.rec ? '✓ ' : ''}${spLabel(r.sp)}</td><td>${r.sp.v > 0 ? '+' : ''}${r.sp.v}</td><td>${esc(r.lead)}${(st.leads.find(l => l.id === r.lead) || {}).res ? ' → ' + esc(st.leads.find(l => l.id === r.lead).res.slice(0, 6)) : ''}</td></tr>`).join('')}</table></div></details>`;
+  // one points column per lead (a, a'), as the key prints them; the lead's result is shown under its letter
+  const leads = st.leads.filter(l => (l.sp || []).length || st.leads.length === 2);
+  const head = leads.map(l => `<th>${esc(l.id)}${l.res ? `<br><span class="muted" style="font-weight:400">→ ${esc(l.res.slice(0, 6))}</span>` : ''}</th>`).join('');
+  const pts = v => `${v > 0 ? '+' : ''}${v}`;
+  return `<details${n === 0 ? ' open' : ''}><summary>Key species at this couplet (${n} of ${rows.length} recorded)</summary><div style="overflow-x:auto"><table class="kt"><tr><th>Species</th>${head}</tr>${rows.map(r => `<tr class="${r.rec ? 'rec' : ''}"><td>${r.rec ? '✓ ' : ''}${spLabel(r.sp)}</td>${leads.map(l => `<td>${l.id === r.lead ? pts(r.sp.v) : ''}</td>`).join('')}</tr>`).join('')}</table></div></details>`;
 }
 function probKeySpecies(k, idx) {
   const rows = k.rows.map(r => ({ r, rec: keySpeciesPresent(r, idx) })).sort((a, b) => b.rec - a.rec);
