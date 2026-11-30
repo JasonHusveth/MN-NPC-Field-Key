@@ -484,7 +484,9 @@ const sciFor = sp => {
   const ks = Array.isArray(sp.k) ? sp.k : String(sp.k || '').split('|');
   return ks.length === 1 && MNT_NAME.has(ks[0]) ? MNT_NAME.get(ks[0]) : sp.s || '';
 };
-const sciHtml = n => `<i>${esc(n).replace(/ (spp?\.|var\.|subsp\.|ssp\.|f\.|&amp;|and|or) /g, '</i> $1 <i>').replace(/ (spp?\.)$/, '</i> $1<i>')}</i>`.replace(/<i><\/i>/g, '');
+// italic Latin, roman ranks and connectors: "Rubus section Procumbentes", "Symphoricarpos spp.", "Rosa acicularis & R. blanda"
+const ROMAN = new Set(['spp.', 'sp.', 'var.', 'subsp.', 'ssp.', 'f.', 'section', 'sections', 'sect.', 'and', 'or', '&', 'similar', 'species']);
+const sciHtml = n => String(n).split(/(\s+|,)/).map(w => !w.trim() || w === ',' ? w : ROMAN.has(w) ? esc(w) : `<i>${esc(w)}</i>`).join('').replace(/<\/i>(\s+)<i>/g, '$1');
 const spLabel = sp => `${esc(sp.c)}${sciFor(sp) ? ` (${sciHtml(sciFor(sp))})` : ''}${sp.l ? ` <span class="muted">(${sp.l === 'U' ? 'understory' : sp.l === 'C' ? 'canopy' : esc(sp.l)})</span>` : ''}${sp.q ? ` <span class="muted">${esc(sp.q)}</span>` : ''}`;
 function coupletSpecies(st, idx) {
   const rows = st.leads.flatMap(l => (l.sp || []).map(sp => ({ sp, lead: l.id, rec: keySpeciesPresent(sp, idx) })));
