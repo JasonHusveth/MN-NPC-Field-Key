@@ -603,7 +603,7 @@ function resultsTab() {
       return `<div style="margin:6px 0">${chip(c)} ${name(c)} indicators: <b>${hit.length} of ${rows.length}</b> recorded${hit.length ? ` <span class="muted">(${hit.map(r => esc(r.c)).join(', ')})</span>` : ''}</div>`; };
     return `<div class="step"><b>${esc(t.a)} vs ${esc(t.b)}</b>${side(t.a)}${side(t.b)}<p class="muted">Fact sheet ${esc(t.pages.join(', '))}. </p></div>`; }).join('')}<p class="muted">The DNR lists these species on the fact sheets as the ones that separate each pair. Their frequencies are already in the class ranking, so this card is for checking, not extra weight.</p></div>` : '';
   // types and subtypes within a class (keyed class first, then the top of the probability ranking)
-  const clsOpts = [...new Set([keyed?.run.result?.slice(0, 5), ...ranked.slice(0, 3).map(r => r.code)].filter(c => c && D.types?.[c]))];
+  const clsOpts = [...new Set([best?.code, keyed?.run.result?.slice(0, 5), ...ranked.slice(0, 3).map(r => r.code)].filter(c => c && D.types?.[c]))];   // the weighed result first
   const cls = clsOpts.includes(S.viewClass) ? S.viewClass : clsOpts[0] || (keyed?.run.result || top?.code || '').slice(0, 5);
   const typesCard = cls ? typeCard(cls, clsOpts, p) : '';
   // FQI
@@ -633,14 +633,14 @@ function typeCard(cls, opts, p) {
       ${u.site.length ? `<p class="muted">Check on site: ${u.site.map(esc).join('; ')}</p>` : ''}</details></div></div>`;
   };
   const tctx = locCtx();
-  const rankList = list => rankUnits(p, list, p.section, undefined, tctx).map(r => unitRow(r, list.find(u => u.code === r.code))).join('');
-  const rt = types.length ? rankUnits(p, types, p.section, undefined, tctx) : [];
+  const rankList = list => rankUnits(p, list, p.section, undefined, tctx, D.typeProfiles).map(r => unitRow(r, list.find(u => u.code === r.code))).join('');
+  const rt = types.length ? rankUnits(p, types, p.section, undefined, tctx, D.typeProfiles) : [];
   const topType = rt[0] && types.find(u => u.code === rt[0].code);
   const subs = topType ? T.units.filter(u => u.lv === 'subtype' && u.parent === topType.code) : [];
   return head + `${T.intro ? `<p class="muted">${esc(T.intro)}</p>` : ''}
     ${types.length ? rt.map(r => unitRow(r, types.find(u => u.code === r.code))).join('') : ''}
     ${subs.length ? `<h3>Subtypes of ${esc(topType.code)}</h3>${rankList(subs)}` : ''}
-    <p class="muted">Scored from the DNR fact sheet type descriptions: documented range, named dominants, differentiating species and cover statements (enter layer cover on each layer tab). Landscape and soil statements are listed for you to check. ${desc ? `Class fact sheet: ${desc.book} p. ${desc.page}.` : ''}</p></div>`;
+    <p class="muted">Scored from the species frequencies of each type in DNR relevés, where a type has them, and from the DNR fact sheet type descriptions: documented range, named dominants, differentiating species and cover statements (enter layer cover on each layer tab). Landscape and soil statements are listed for you to check. ${desc ? `Class fact sheet: ${desc.book} p. ${desc.page}.` : ''}</p></div>`;
 }
 const LAYNAME = { C: 'canopy', S: 'subcanopy', H: 'shrub layer' };
 function feats(list, n) {

@@ -5,7 +5,7 @@
 //   3. the DNR probability key (wooded classes, LMF and EBF sections only)
 // plus floristic quality (mean C, FQI) from MNTaxa 2026 C values.
 
-export const ENGINE_VERSION = '0.19.1';
+export const ENGINE_VERSION = '0.20.0';
 
 // ---------- species keys ----------
 export function binom(name) {
@@ -264,7 +264,11 @@ function presentIn(idx, keys, layer) {
 }
 const sectionIn = (sec, list) => (list || []).some(s => sec.split('/').includes(s));
 
-export function rankUnits(plot, units, section, W = TYPE_W, ctx = null) {
+// tp: species-frequency profiles of community types built from DNR relevés (data.typeProfiles). Where the types of a
+// class have them, the fit of the plot to those tables is weighed with the fact-sheet scoring below (tuned on DNR
+// relevés, Dec 2026: 85% of relevés assigned to the DNR's type, against 78% from the fact-sheet scoring alone).
+export const TYPE_FUSE = { wRule: 1, T: 4, wPrior: 0, miss: 2, tau: 1.5 };
+export function rankUnits(plot, units, section, W = TYPE_W, ctx = null, tp = null, comp = null) {
   const idx = plotIndex(plot);
   idx.coverBy = (k, ls) => {                                          // highest cover rank of key k in the given layers
     let c = 0;
@@ -333,6 +337,17 @@ export function rankUnits(plot, units, section, W = TYPE_W, ctx = null) {
   const m = Math.max(...out.map(o => o.score)); let z = 0;
   for (const o of out) { o.w = Math.exp((o.score - m) / W.temperature); z += o.w; }
   for (const o of out) o.prob = o.w / z;
+  const have = tp ? out.filter(o => tp[o.code]) : [];
+  if (have.length && (plot.species || []).length >= 3) {
+    const F = TYPE_FUSE; comp ??= completeness(plot, plot.listMode || 'auto');
+    const nb = Object.fromEntries(rankClasses(plot, { profiles: tp }, have.map(o => o.code), { ...PARAMS, absWeight: PARAMS.absWeight * comp }, null).map(x => [x.code, x.ll]));
+    const low = Math.min(...Object.values(nb)) - F.miss;
+    for (const o of out) { o.pRule = o.prob; o.rel = tp[o.code]?.rel || 0;
+      o.fs = (F.wRule * Math.log(Math.max(o.prob, 1e-4)) + (o.code in nb ? nb[o.code] / F.T + F.wPrior * Math.log(o.rel + 1) : low / F.T)) / F.tau; }
+    const m2 = Math.max(...out.map(o => o.fs)); let z2 = 0;
+    for (const o of out) { o.w = Math.exp(o.fs - m2); z2 += o.w; }
+    for (const o of out) o.prob = o.w / z2;
+  }
   return out.sort((a, b) => b.prob - a.prob);
 }
 const layerWord = L => ({ C: 'canopy', S: 'subcanopy', H: 'shrub layer', G: 'ground layer', U: 'understory' }[L] || 'any layer');
