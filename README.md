@@ -26,8 +26,6 @@ Data entered stays on the device until **Reset plot** is pressed.
 
 When you change any file, bump `CACHE` in `sw.js` so installed copies update.
 
-## Relevé-derived summaries
+## Data credit
 
-WFn74 Northern Wet Alder Swamp is not in the printed field guides. Its species frequencies (13 relevés) and its distribution by Land Type Association are class-level summaries derived from Minnesota DNR relevé (vegetation plot) data, Minnesota Biological Survey. No relevé records, plot locations or state-listed species are included in this app or repository.
-
-Copyright 2026 State of Minnesota, Department of Natural Resources.
+Includes summaries of Minnesota DNR relevé data, Minnesota Biological Survey. Copyright 2026 State of Minnesota, Department of Natural Resources.

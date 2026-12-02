@@ -28,7 +28,7 @@ window.addEventListener('pagehide', () => save(true));
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const COVER = ['<5%', '5–10', '10–25', '25–50', '>50%'];
-const LAYERS = [['C', 'Canopy', '>10 m'], ['S', 'Subcanopy', '2–10 m'], ['H', 'Shrub layer', '<2 m, woody'], ['G', 'Ground layer', 'forbs, graminoids, ferns']];
+const LAYERS = [['C', 'Canopy', '>10 m; >5 m where no trees pass 10 m'], ['S', 'Subcanopy', '2–10 m; 2–5 m in short stands'], ['H', 'Shrub layer', '<2 m, woody'], ['G', 'Ground layer', 'forbs, graminoids, ferns']];
 // tabs follow the DNR keying order: 1 section (Site) · 2 system group (Key 1) · plants · 3 system (System) · 4 class & type (Results)
 const TABS = [['site', '1 Site'], ['land', '2 Key 1'], ['C', 'Canopy'], ['S', 'Subcanopy'], ['H', 'Shrub'], ['G', 'Ground'], ['system', '3 System'], ['results', '4 Class'], ['saved', 'Saved']];
 const comm = code => D.communities.find(c => c.code === code);
@@ -156,7 +156,7 @@ function locCtx() {
   const v = r && !r.outside && r.ltaCode ? { lta: r.ltaCode, ltaName: r.lta, near: ltasNear(p.lat, p.lon, ECS, 1).filter(c => c !== r.ltaCode), dist: DIST } : null;
   _ctx = { key, v }; return v;
 }
-const PRIOR = { D: 0, Dn: -0.35, R: 0, P: -0.7, Q: -0.7, N: -2.3 };
+const PRIOR = { D: 0, Dn: -0.7, R: 0, P: -1.5, Q: -1.5, N: -3 };   // from DNR relevés: how often a class turns up where the map says possible / not mapped
 const STATUS_TXT = { D: 'documented in this LTA', Dn: 'documented in an adjacent LTA', R: 'in the DNR mapped range', P: 'possible in this LTA', Q: 'unknown here (DNR ?)', N: 'not mapped here' };
 function classStatus(code, ctx) {
   if (!ctx) return null;
@@ -415,7 +415,12 @@ function sysState(p = S.plot) {
   // your ✓/✗ answers override the ones pre-filled from the soil entries on the Key 1 tab
   const auto = autoTicks(p, panel), ticks = { ...auto.ticks };
   for (const [k, v] of Object.entries(p.sysTicks || {})) if (v) ticks[k] = v;
-  const sp = panel ? systemProbs(p, panel, D, ticks) : null;
+  // fit of the plot to each system's class tables (log-sum of the class scores), once there are 3 species
+  const cands0 = p.section ? candidatesFor(p.section, D) : [];
+  const clsEv = panel && p.species.length >= 3 ? panel.cols.map(col => { const cl = systemClasses(p.section, col, D).filter(c => cands0.includes(c) && D.profiles[c]); if (!cl.length) return null;
+    const sc = rankPlot(p, cl).map(r => r.score), mx = Math.max(...sc); return mx + Math.log(sc.reduce((a, v) => a + Math.exp(v - mx), 0)); }) : null;
+  const autoOnly = Object.fromEntries(Object.entries(auto.ticks).filter(([k]) => !(p.sysTicks || {})[k]));
+  const sp = panel ? systemProbs(p, panel, D, ticks, undefined, null, { clsEv, autoTicks: autoOnly }) : null;
   const scored = sp ? sp.scored : [];
   // class-table support (share of the whole-section probability ranking held by each system's classes): shown for comparison only
   const rk = panel && p.species.length >= 3 ? rankPlot(p, candidatesFor(p.section, D)) : [];
@@ -460,7 +465,7 @@ function systemTab() {
       <div class="kv" style="margin-top:8px"><span>DNR indicator plants</span><b>${x.nPresent} of ${x.ind.length} present${x.ind.length ? ` · score ${x.indScore.toFixed(1)}` : ''}</b>
         <span>Site statements</span><b>${x.fit} fit · ${x.not} don't fit</b>
         <span>${ap ? `Appendix ${esc(ap.id.split('-')[1])}` : 'Appendix'}</span><b>${!ap ? 'no appendix table for this key' : !x.appCovered ? `not in ${esc(ap.book)} Appendix ${esc(ap.id.split('-')[1])}` : x.pApp === null ? '–' : `${pct(x.pApp)}%${x.appHits.length ? ` <span class="muted" style="font-weight:400">· ${x.appHits.slice().sort((a, b) => b.f - a.f).slice(0, 6).map(h => `${esc(h.c)} ${h.f}%`).join(', ')}${x.appHits.length > 6 ? '…' : ''}</span>` : ''}`}</b>
-        ${sup !== null ? `<span class="muted">Class tables</span><span class="muted">${pct(sup)}% of the class ranking (for comparison; not added in)</span>` : ''}</div>
+        ${sup !== null ? `<span>Class tables</span><b>${pct(sup)}% of the class ranking</b>` : ''}</div>
       ${x.ind.length ? `<h3>Indicator plants <span class="muted">abundance counts as well as presence</span></h3><div>${x.ind.map(i => `<span class="badge ${i.present ? 'good' : ''}" style="margin:2px">${i.present ? '✓ ' : ''}${esc(i.c)}${i.l ? ` (${esc(i.l)})` : ''}${i.q ? ` ${esc(i.q)}` : ''}${i.present && i.cover ? ` · ${COVER[i.cover - 1]}` : ''}</span>`).join('')}</div>` : ''}
       ${stmts.length ? `<h3>Landform, soils & field characteristics <span class="muted">tap ✓ fits / ✗ doesn't fit</span></h3>
         ${stmts.map(m => { const own = p.sysTicks[m.id] || '', v = own || st.auto.ticks[m.id] || '', fromSoil = !own && st.auto.ticks[m.id]; return `<div class="sp" style="grid-template-columns:1fr auto"><div class="nm" style="font-size:14px"><span class="muted">${m.kind}:</span> ${esc(m.t)}${fromSoil ? ` <span class="badge">from your entry: ${esc(st.auto.why[m.id])}</span>` : ''}</div>
@@ -470,7 +475,7 @@ function systemTab() {
   }).join('');
   return `<section class="tab on"><div class="card"><h2>Step 3 · Ecological system <span class="muted">DNR key ${esc(st.panel.id)}: ${esc(st.panel.title)} · ${esc(st.panel.book || '')} p. ${(st.panel.pages || []).join('–')}</span></h2>
     <p class="muted">DNR: compare the lists of indicator plants with the plants on the site, considering their abundance as well as presence; one list should best apply. Use the landform, soil and field characteristics to confirm. Disregard species in atypical microhabitats (e.g. wetland plants in a small pool in an upland forest).</p>
-    <p class="muted">The percentages weigh three things: the panel's indicator plants and their cover, the statements you mark (each ✓ or ✗ counts strongly), and ${st.appendix ? `${esc(st.appendix.book)} Appendix ${esc(st.appendix.id.split('-')[1])} (p. ${st.appendix.pages[0]}–${st.appendix.pages.at(-1)}), the guide's table of how often each differentiating species occurs in each system` : 'no appendix (none covers this key)'}. Your list has ${new Set(p.species.map(x => x.n)).size} different species${p.listMode === 'complete' ? ' (complete relevé)' : ''}; mosses are not scored.</p>
+    <p class="muted">The percentages weigh four things: how well your plants fit the frequency tables of each system's classes (the strongest evidence in tests on DNR relevés), the panel's indicator plants and their cover, the statements you mark (each ✓ or ✗ counts strongly; ones pre-filled from your soil entries count less), and ${st.appendix ? `${esc(st.appendix.book)} Appendix ${esc(st.appendix.id.split('-')[1])} (p. ${st.appendix.pages[0]}–${st.appendix.pages.at(-1)}), the guide's table of how often each differentiating species occurs in each system` : 'no appendix (none covers this key)'}. Your list has ${new Set(p.species.map(x => x.n)).size} different species${p.listMode === 'complete' ? ' (complete relevé)' : ''}; mosses are not scored.</p>
     ${st.chosen ? `<p><span class="badge good">Chosen: ${esc(st.chosen.system)}</span> The Class tab runs this system's class key.</p>` : `<p><span class="badge warn">Not chosen yet</span> Most probable: <b>${esc(st.best.system)}</b> (${pct(st.best.p)}%). Confirm with the statements below and tap Use.</p>`}
     ${!st.chosen && st.noInd ? `<p><span class="badge warn">No indicator plants recorded</span> None of the panel's indicator species or appendix species are on your list. Let the site statements decide.</p>` : !st.chosen && st.close ? `<p><span class="badge warn">Close call</span> No system reaches 60%${st.scored[1].support > st.scored[0].support ? `, and the class tables favour <b>${esc(st.scored[1].system)}</b>` : ''}. DNR: try the likely choices and let the site statements decide.</p>` : ''}
     ${!st.chosen && !st.noInd && !st.close && st.freqDisagree ? `<p><span class="badge warn">Check</span> The system evidence points to <b>${esc(st.best.system)}</b>, but the class tables put ${pct(st.freqDisagree.support)}% on <b>${esc(st.freqDisagree.system)}</b>. Weigh the site statements for both.</p>` : ''}
@@ -549,7 +554,7 @@ function resultsTab() {
   else if (top) head = `<div class="card" style="${band(top.code)}"><h2>Summary</h2><div class="verdict">${chip(top.code)} ${name(top.code)}</div><p>Most probable class at ${Math.round(top.prob * 100)}%. ${runs.some(r => r.run.stop === 'choose') ? 'The key needs your answer below to finish.' : ''}</p>${keyList}${notesHtml}</div>`;
   // probability ranking
   const rank = `<div class="card"><h2>Probability ranking <span class="muted">${ranked.length} classes of the ${esc(sysName)} system in ${esc(p.section)}${ranked.some(r => r.prov) ? ', some provisional' : ''}</span></h2>
-    ${ranked.slice(0, 8).map(r => `<div class="rank"><span class="code">${chip(r.code)}</span><span>${name(r.code)}${ctx && classStatus(r.code, ctx) ? ` <span class="badge ${{ D: 'good', Dn: 'good', R: 'good', P: '', Q: '', N: 'warn' }[classStatus(r.code, ctx)]}">${STATUS_TXT[classStatus(r.code, ctx)]}</span>` : ''}${r.rel ? ` <span class="badge">from ${r.rel} DNR relevés; not in the printed guide or its keys</span>` : r.expert ? ' <span class="badge">field-based profile (J. Husveth); no DNR frequency table</span>' : r.prov ? ' <span class="badge warn">provisional: no DNR frequency table</span>' : ''}</span><span class="pct">${r.prob < 0.01 ? '<1' : Math.round(r.prob * 100)}%</span>
+    ${ranked.slice(0, 8).map(r => `<div class="rank"><span class="code">${chip(r.code)}</span><span>${name(r.code)}${ctx && classStatus(r.code, ctx) ? ` <span class="badge ${{ D: 'good', Dn: 'good', R: 'good', P: '', Q: '', N: 'warn' }[classStatus(r.code, ctx)]}">${STATUS_TXT[classStatus(r.code, ctx)]}</span>` : ''}${r.rel ? ` <span class="badge">${r.ng ? `from ${r.rel} DNR relevés; not in the printed guide or its keys` : `frequencies from ${r.rel} DNR relevés`}</span>` : r.expert ? ' <span class="badge">field-based profile (J. Husveth); no DNR frequency table</span>' : r.prov ? ' <span class="badge warn">provisional: no DNR frequency table</span>' : ''}</span><span class="pct">${r.prob < 0.01 ? '<1' : Math.round(r.prob * 100)}%</span>
       <div class="bar"><span style="width:${Math.max(1, r.prob * 100)}%"></span></div>
       <div class="why">${r.hits.length ? 'Found: ' + feats(r.hits, 6) : ''}${r.misses.length ? `<br>Expected, not recorded: ${feats(r.misses, 5)}` : ''}</div></div>`).join('')}
     ${(() => { const m = minerotrophic(p, D); const peat = ranked.slice(0, 8).some(r => /^(AP|FP|OP)/.test(r.code));
@@ -560,7 +565,7 @@ function resultsTab() {
     <div class="row" style="align-items:center"><label style="margin:0">Species list</label><div class="seg" data-listmode>${[['auto', 'Auto'], ['partial', 'Partial'], ['complete', 'Complete relevé']].map(([v, t]) => `<button data-lm="${v}" class="${(p.listMode || 'auto') === v ? 'on' : ''}">${t}</button>`).join('')}</div></div>
     <p class="muted">Missing species count ${Math.round(completeness(p, p.listMode || 'auto') * 100)}% as much as in a complete relevé (Auto scales with the number of species entered, full weight at 25).</p>
     ${outside.length ? `<details><summary>Classes outside this system that also score well (${outside.map(r => esc(r.code)).join(', ')})</summary>${outside.map(r => `<div class="pal">${chip(r.code)} ${name(r.code)} <span class="muted">· ${pct(r.prob)}% overall (its system's probability × its share within the system)</span></div>`).join('')}<p class="muted">If one of these fits better, revisit Key 1 or the System tab.</p></details>` : ''}
-    <p class="muted">Classes marked provisional have no DNR frequency table; their profile is estimated from the fact-sheet description, indicator tables and the probability key. Cliffs, talus and shores are reached by the key only.${ctx ? ` Ranking includes the DNR distribution maps for ${esc(ctx.ltaName)}: classes possible here count about half, classes not mapped here about a tenth, before the plants are weighed.` : ''}</p>${D.releveCredit && ranked.some(r => r.rel) ? `<p class="muted">${esc(D.releveCredit.source)} ${esc(D.releveCredit.notice)}</p>` : ''}</div>`;
+    <p class="muted">Classes marked provisional have no DNR frequency table; their profile is estimated from the fact-sheet description, indicator tables and the probability key. Cliffs, talus and shores are reached by the key only.${ctx ? ` Ranking includes the DNR distribution maps for ${esc(ctx.ltaName)}: classes possible here count about a fifth, classes not mapped here about a twentieth, before the plants are weighed.` : ''}</p></div>`;
   // keys
   const keys = runs.map(({ id, key, run }) => `<div class="card"><h2>DNR key ${esc(id)} <span class="muted">${esc(key.title || '')} · ${key.book} p. ${key.pages.join(', ')}</span></h2>
     ${run.path.map(st => `<div class="step chosen"><b>Couplet ${esc(st.at)}</b> · score ${st.sum}${st.scored.length ? ` (${st.scored.map(x => `${esc(x.c)} ${x.v > 0 ? '+' : ''}${x.v}`).join(', ')})` : ''}<br>
@@ -599,7 +604,7 @@ function resultsTab() {
     <span>FQI</span><b>${fq.status === 'not-reported' ? `not reported (fewer than ${S.settings.minFQI} species)` : fq.fqi.toFixed(1)}${fq.status === 'low-count' ? ' <span class="badge warn">low species count</span>' : ''}</b></div>
     ${fq.unassigned.length ? `<p class="muted">No C value in MNTaxa for: ${fq.unassigned.map(esc).join(', ')} (left out).</p>` : ''}</div>`;
   return `<section class="tab on">${head}${rank}${keys}${pk}${simCard}${typesCard}${fqCard}
-    <div class="card"><button class="btn" id="savePlot">Save plot to list</button> <span class="muted">Engine ${ENGINE_VERSION} · data ${esc(D.version)}</span>${D.releveCredit ? `<p class="muted" style="margin-top:8px">${esc(D.releveCredit.items.join('; '))}: ${esc(D.releveCredit.source)} ${esc(D.releveCredit.notice)}</p>` : ''}</div></section>`;
+    <div class="card"><button class="btn" id="savePlot">Save plot to list</button> <span class="muted">Engine ${ENGINE_VERSION} · data ${esc(D.version)}</span>${D.releveCredit ? `<p class="muted" style="margin-top:8px">${esc(D.releveCredit.source)} ${esc(D.releveCredit.notice)}</p>` : ''}</div></section>`;
 }
 function typeCard(cls, opts, p) {
   const T = D.types?.[cls]; const name = c => esc(comm(c)?.name || '');

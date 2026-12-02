@@ -5,7 +5,7 @@
 //   3. the DNR probability key (wooded classes, LMF and EBF sections only)
 // plus floristic quality (mean C, FQI) from MNTaxa 2026 C values.
 
-export const ENGINE_VERSION = '0.17.0';
+export const ENGINE_VERSION = '0.18.1';
 
 // ---------- species keys ----------
 export function binom(name) {
@@ -27,7 +27,11 @@ export function plotIndex(plot) {
       cover.set(key, Math.max(cover.get(key) || 0, s.cover || 0));
     }
   }
-  return { any, byLayer, cover };
+  // Short stands: the DNR tables and keys call trees over 5 m the canopy where no trees pass 10 m (peatlands, savannas,
+  // jack pine woodland). If nothing was entered in the canopy layer, the subcanopy trees stand in for it.
+  const shortCanopy = !byLayer.C.size && byLayer.S.size > 0;
+  if (shortCanopy) for (const k of byLayer.S) byLayer.C.add(k);
+  return { any, byLayer, cover, shortCanopy };
 }
 // cover qualifier printed in a key ('>25% cover') -> minimum cover rank (1 <5%, 2 5-10, 3 10-25, 4 25-50, 5 >50)
 function minRank(q) {
@@ -71,6 +75,9 @@ export function rankClasses(plot, data, candidates, params = PARAMS, priors = nu
   const idx = plotIndex(plot);
   const canopy = new Map();                                    // canopy cover rank by species key
   for (const s of plot.species || []) if (s.n && s.layer === 'C' && s.cover) { const k = binom(s.n); canopy.set(k, Math.max(canopy.get(k) || 0, s.cover)); }
+  if (idx.shortCanopy) {
+    for (const s of plot.species || []) if (s.n && s.layer === 'S' && s.cover) { const k = binom(s.n); canopy.set(k, Math.max(canopy.get(k) || 0, s.cover)); }
+  }
   const plotKeys = [...new Set((plot.species || []).filter(s => s.n).map(s => binom(s.n)))];
   const out = [];
   for (const code of candidates) {
@@ -91,7 +98,7 @@ export function rankClasses(plot, data, candidates, params = PARAMS, priors = nu
       const g = k.split(' ')[0];
       if (!explained.has(k) && !explained.has(g)) ll += Math.log(prof.prov ? params.epsProv : params.eps);
     }
-    out.push({ code, ll, hits, misses, nFeat: feats.length, prov: !!prof.prov, expert: prof.expert || null, rel: prof.rel || 0 });
+    out.push({ code, ll, hits, misses, nFeat: feats.length, prov: !!prof.prov, expert: prof.expert || null, rel: prof.rel || 0, ng: !!prof.ng });
   }
   if (!out.length) return [];
   for (const o of out) { o.prior = priors?.[o.code] ?? 0; o.score = o.ll / params.temperature + o.prior; }
@@ -286,7 +293,7 @@ const layerWord = L => ({ C: 'canopy', S: 'subcanopy', H: 'shrub layer', G: 'gro
 // ---------- 5. DNR distribution maps: documented / possible LTAs ----------
 // dist[class] = {D: [lta codes], P: [lta codes], t: {typeCode: [lta codes with relevé dots]}} read from the fact-sheet maps.
 // Points near an LTA boundary take the best status among the LTAs within reach (map shading is generalized).
-export const DIST_W = { D: 0, R: 0, P: -0.7, Q: -0.7, N: -2.3 };          // log-prior added to the class score: possible ~1/2, not mapped ~1/10
+export const DIST_W = { D: 0, R: 0, P: -1.5, Q: -1.5, N: -3 };          // log-prior added to the class score: possible ~1/5, not mapped ~1/20 (from DNR relevés)
 export function distStatus(cls, ltaCodes, dist) {
   const d = dist?.[cls]; if (!d || !ltaCodes?.length) return null;
   if (ltaCodes.some(c => d.D.includes(c))) return 'D';
@@ -455,7 +462,10 @@ export function systemClasses(section, col, data) {
 // Each appendix row gives a species' frequency (%) and average cover class (1 = 6-25%, 2 = 26-50%, 3 = >50%) in each system of a
 // province. A Bernoulli naive Bayes over those rows gives a system probability that does not depend on the short indicator lists of
 // the key panels. Frequencies under 5% are not printed, so a blank counts as 2.5%.
-export const APP_W = { floor: 0.025, ceil: 0.97, absWeight: 0.3, coverW: 0.35, temperature: 1.5, indW: 0.4, stmtW: 1.2 };
+// Weights tuned on DNR relevés (tuning set, Dec 2026): the fit of the plot to each system's class tables (clsW) is the
+// strongest single line of evidence, the indicator lists come next, the appendix adds a little. Statements pre-answered
+// from the soil entries (stmtAutoW) count less than the ones the user marks (stmtW).
+export const APP_W = { floor: 0.025, ceil: 0.97, absWeight: 0.3, coverW: 0.35, temperature: 9, indW: 0.53, stmtW: 1.2, stmtAutoW: 0.4, clsW: 0.67 };
 export const sysCode = col => {           // 'Forested Rich Peatland' column -> 'FP' (from the classes it names)
   const c = {}; for (const x of col.classes || []) { const k = x.slice(0, 2); c[k] = (c[k] || 0) + 1; }
   return Object.entries(c).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
@@ -491,9 +501,14 @@ export function appendixLik(plot, prof, codes, W = APP_W, comp = 1) {
 }
 const softmax = o => { const m = Math.max(...Object.values(o)); const e = Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Math.exp(v - m)])); const z = Object.values(e).reduce((a, b) => a + b, 0); return Object.fromEntries(Object.entries(e).map(([k, v]) => [k, v / z])); };
 // system probabilities for a key panel: appendix likelihood + the panel's indicator plants + the statements ticked on site
-export function systemProbs(plot, panel, data, ticks = {}, W = APP_W, comp = null) {
+// extra.clsEv: per panel column, log-sum of that system's class scores (null where the system has no class tables)
+// extra.autoTicks: the subset of ticks that were pre-answered from the soil entries
+export function systemProbs(plot, panel, data, ticks = {}, W = APP_W, comp = null, extra = {}) {
   if (!panel) return null;
   const scored = scoreSystems(plot, panel, ticks);
+  const autoSc = extra.autoTicks && Object.keys(extra.autoTicks).length ? scoreSystems(plot, panel, extra.autoTicks) : null;
+  const ev = extra.clsEv || null, evHave = ev ? ev.filter(v => v !== null && v !== undefined) : [];
+  const evMean = evHave.length ? evHave.reduce((a, b) => a + b, 0) / evHave.length : 0;
   const codes = scored.map(x => sysCode(x.col));
   const prof = appendixFor(plot.section, codes, data);
   comp ??= completeness(plot, plot.listMode || 'auto');
@@ -504,7 +519,9 @@ export function systemProbs(plot, panel, data, ticks = {}, W = APP_W, comp = nul
   scored.forEach((x, i) => {
     const c = codes[i];
     appLogit[x.system] = app ? (covered.includes(c) ? app.ll[c] : meanLL) / W.temperature : 0;
-    logit[x.system] = appLogit[x.system] + W.indW * x.indScore + W.stmtW * (x.fit - x.not);
+    const au = autoSc ? autoSc.find(y => y.col === x.col) : null, sa = au ? au.fit - au.not : 0, ci = panel.cols.indexOf(x.col);
+    x.clsEv = evHave.length ? (ev[ci] ?? evMean) : null;
+    logit[x.system] = appLogit[x.system] + W.indW * x.indScore + W.stmtW * (x.fit - x.not - sa) + W.stmtAutoW * sa + (x.clsEv === null ? 0 : W.clsW * x.clsEv);
   });
   const pApp = app ? softmax(appLogit) : null, p = softmax(logit);
   for (const [i, x] of scored.entries()) {
