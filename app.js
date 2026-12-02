@@ -1,4 +1,4 @@
-import { plotIndex, keySpeciesPresent, rankClasses, rankUnits, runClassKey, runProbKey, floristicQuality, candidatesFor, keysForClass, binom, ecsLookup, distStatus, ltasNear, minerotrophic, mineroAdjust, completeness, PARAMS, structureAdjust, structureAdjust2, SAVANNA, PRAIRIE, autoTicks, groupLetter, systemPanel, scoreSystems, systemProbs, columnKey, systemClasses, stmtId, STMT_KINDS, keyReliability, ENGINE_VERSION } from './engine.js';
+import { plotIndex, keySpeciesPresent, rankClasses, rankUnits, runClassKey, runProbKey, floristicQuality, candidatesFor, keysForClass, binom, ecsLookup, distStatus, ltasNear, minerotrophic, mineroAdjust, completeness, PARAMS, structureAdjust, structureAdjust2, SAVANNA, PRAIRIE, autoTicks, groupLetter, systemPanel, scoreSystems, systemProbs, columnKey, systemClasses, stmtId, STMT_KINDS, keyReliability, keyPosterior, combineKeyRank, keyClasses, ENGINE_VERSION } from './engine.js';
 
 // ---------------------------------------------------------------- storage (IndexedDB, saved on every change)
 const DB = 'npc-field-key', STORE = 'kv';
@@ -550,10 +550,14 @@ function resultsTab() {
     return `<p class="muted" style="margin-top:6px">Key path: ${k.couplets} couplet${k.couplets > 1 ? 's' : ''}${why ? ` (${why})` : ''}. Paths like this reached the DNR's class in about <b>${Math.round(k.p * 100)}%</b> of DNR relevés.</p>`; };
   // headline
   let head = '';
-  if (keyed && top) head = `<div class="card" style="${band(keyed.run.result)}"><h2>Summary</h2>
-    <div class="verdict">${chip(keyed.run.result)} ${name(keyed.run.result.slice(0, 5))}</div>
+  // key and ranking weighed together (the key read as odds: see keyPosterior)
+  const both = keyed ? combineKeyRank(ranked, keyPosterior(p, keyed.key, p.keyChoices[keyed.id] || {}), undefined, keyClasses(keyed.key)) : [];
+  const best = both[0], keyCls = keyed ? keyed.run.result.slice(0, 5) : null, pc = v => v < 0.01 ? '<1' : Math.round(v * 100);
+  const bothLine = both.length ? `<p style="margin-top:6px"><b>Weighing both:</b> ${both.slice(0, 3).filter(x => x.prob >= 0.02).map(x => `${esc(x.code)} ${pc(x.prob)}%`).join(' · ')} <span class="muted">(in tests on DNR relevés this was right more often than the key or the ranking alone)</span></p>` : '';
+  if (keyed && top && best) head = `<div class="card" style="${band(best.code)}"><h2>Summary</h2>
+    <div class="verdict">${chip(agree ? keyed.run.result : best.code)} ${name(best.code)}</div>
     <p>${agree ? `<span class="badge good">Key and probabilities agree</span> The probability ranking puts ${esc(top.code)} first at ${Math.round(top.prob * 100)}%.`
-      : `<span class="badge warn">Key and probabilities disagree</span> The key gives ${esc(keyed.run.result)}; the probability ranking puts ${esc(top.code)} first (${Math.round(top.prob * 100)}%). Check the fact sheets for both.`}</p>${relLine(keyed.run)}${keyList}${notesHtml}</div>`;
+      : `<span class="badge warn">Key and probabilities disagree</span> The key gives ${esc(keyed.run.result)}; the probability ranking puts ${esc(top.code)} first (${Math.round(top.prob * 100)}%). ${best.code === keyCls ? 'Weighed together, the key\'s class is the more likely.' : best.code === top.code ? 'Weighed together, the ranking\'s class is the more likely.' : `Weighed together, ${esc(best.code)} is the most likely.`} Check the fact sheets for both.`}</p>${bothLine}${relLine(keyed.run)}${keyList}${notesHtml}</div>`;
   else if (!sysKey && (sysCol.classes || []).length === 1) head = `<div class="card" style="${band(sysCol.classes[0])}"><h2>Summary</h2><div class="verdict">${chip(sysCol.classes[0])} ${name(sysCol.classes[0].slice(0, 5))}</div><p>The only class of this system in ${esc(p.section)}.</p>${keyList}${notesHtml}</div>`;
   else if (top) head = `<div class="card" style="${band(top.code)}"><h2>Summary</h2><div class="verdict">${chip(top.code)} ${name(top.code)}</div><p>Most probable class at ${Math.round(top.prob * 100)}%. ${runs.some(r => r.run.stop === 'choose') ? 'The key needs your answer below to finish.' : ''}</p>${keyList}${notesHtml}</div>`;
   // probability ranking

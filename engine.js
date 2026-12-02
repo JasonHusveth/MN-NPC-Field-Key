@@ -5,7 +5,7 @@
 //   3. the DNR probability key (wooded classes, LMF and EBF sections only)
 // plus floristic quality (mean C, FQI) from MNTaxa 2026 C values.
 
-export const ENGINE_VERSION = '0.18.2';
+export const ENGINE_VERSION = '0.19.1';
 
 // ---------- species keys ----------
 export function binom(name) {
@@ -162,6 +162,37 @@ export function keyReliability(run, R = KEY_REL) {
     p *= m === 0 ? R.m0 : m <= 2 ? R.m2 : m <= 5 ? R.m5 : m <= 10 ? R.m10 : R.big;
   }
   return { p, close, defaults, couplets };
+}
+
+const stepRel = (s, R = KEY_REL) => { if (s.autoWhy) return R.auto; if (s.evidence === 0) return R.default; const m = Math.abs(s.sum - s.thr); return m === 0 ? R.m0 : m <= 2 ? R.m2 : m <= 5 ? R.m5 : m <= 10 ? R.m10 : R.big; };
+// The key read as odds, not a verdict: at each couplet the app decided, the other lead keeps the share of relevés that
+// went wrong at couplets decided that way, and is followed to its own result. Couplets the user chose are fixed.
+export function keyPosterior(plot, key, choices = {}, mass = 1, out = {}, depth = 0) {
+  const run = runClassKey(plot, key, 'a', choices); const fixed = { ...choices }; let m = mass;
+  for (const s of run.path) {
+    if (s.at in choices) continue;
+    if (s.leads.length < 2 || !s.chosen) continue;
+    const rel = stepRel(s), other = s.leads.find(L => L.id !== s.chosen)?.id;
+    if (other && depth < 6 && m * (1 - rel) > 0.004) keyPosterior(plot, key, { ...fixed, [s.at]: other }, m * (1 - rel), out, depth + 1);
+    m *= rel; fixed[s.at] = s.chosen;
+  }
+  const k = run.result ? String(run.result).slice(0, 5) : '?'; out[k] = (out[k] || 0) + m;
+  return out;
+}
+
+// Key and ranking weighed together: P(class) is proportional to (ranking probability)^a x (key odds + eps)^b.
+// Tuned on DNR relevés (Dec 2026): right for 91% given the right system, against 87% for the key or the ranking alone.
+export const FUSE_W = { a: 0.6, b: 0.6, eps: 0.01 };
+// reach: the classes the key can end at. A class the key cannot reach (WFn74, described after the guide was printed)
+// is not counted against by the key: it gets an even share.
+export const keyClasses = key => new Set((key?.leads || []).filter(L => L.res).map(L => String(L.res).slice(0, 5)));
+export function combineKeyRank(ranked, keyPost, W = FUSE_W, reach = null) {
+  const pr = Object.fromEntries((ranked || []).map(r => [r.code, r.prob])); const kp = keyPost && Object.keys(keyPost).some(k => k !== '?') ? keyPost : null;
+  const codes = [...new Set([...Object.keys(pr), ...(kp ? Object.keys(kp).filter(k => k !== '?') : [])])]; if (!codes.length) return [];
+  const even = reach && reach.size ? 1 / Math.max(2, reach.size) : 0;
+  const sc = codes.map(c => W.a * Math.log(Math.max(pr[c] || 0, 1e-4)) + (kp ? W.b * Math.log((reach && !reach.has(c) ? even : kp[c] || 0) + W.eps) : 0));
+  const m = Math.max(...sc), e = sc.map(v => Math.exp(v - m)), z = e.reduce((x, y) => x + y, 0);
+  return codes.map((c, i) => ({ code: c, prob: e[i] / z, pRank: pr[c] || 0, pKey: kp ? kp[c] || 0 : null })).sort((x, y) => y.prob - x.prob);
 }
 
 // ---------- 3. probability key ----------
