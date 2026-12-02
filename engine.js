@@ -5,7 +5,7 @@
 //   3. the DNR probability key (wooded classes, LMF and EBF sections only)
 // plus floristic quality (mean C, FQI) from MNTaxa 2026 C values.
 
-export const ENGINE_VERSION = '0.16.3';
+export const ENGINE_VERSION = '0.17.0';
 
 // ---------- species keys ----------
 export function binom(name) {
@@ -91,7 +91,7 @@ export function rankClasses(plot, data, candidates, params = PARAMS, priors = nu
       const g = k.split(' ')[0];
       if (!explained.has(k) && !explained.has(g)) ll += Math.log(prof.prov ? params.epsProv : params.eps);
     }
-    out.push({ code, ll, hits, misses, nFeat: feats.length, prov: !!prof.prov, expert: prof.expert || null });
+    out.push({ code, ll, hits, misses, nFeat: feats.length, prov: !!prof.prov, expert: prof.expert || null, rel: prof.rel || 0 });
   }
   if (!out.length) return [];
   for (const o of out) { o.prior = priors?.[o.code] ?? 0; o.score = o.ll / params.temperature + o.prior; }
@@ -647,8 +647,17 @@ export function structureAdjust2(codes, plot, W = STRUCT_W) {
     if (code === 'ROn23' && (plot.species || []).length && s <= 10) out[code] = W.penalty;
     if (code === 'ROn12' && s >= 25) out[code] = W.penalty;
   }
+  // alder swamps (FPn73, WFn74) are shrub wetlands dominated by speckled alder (DNR class descriptions); the other
+  // forested wetland classes have a tree canopy. Checked on DNR relevés: alder >=25% cover in about 9 of 10 alder swamps and
+  // tree canopy <25% in about 3 of 4, against canopy <25% in fewer than 1 in 5 of the forest classes.
+  const alder = genusCover(plot, ['Alnus']), canopy = +plot.layerCover?.C ? MID[+plot.layerCover.C] : Math.min(100, (plot.species || []).filter(x => x.layer === 'C').reduce((a, x) => a + MID[+x.cover || 1], 0));
+  if ((plot.species || []).length) for (const code of codes) {
+    if (ALDER_SWAMP.includes(code)) { if (alder < 25) out[code] = (out[code] || 0) + W.penalty; else if (canopy >= 50) out[code] = (out[code] || 0) + W.penalty / 2; }
+    else if (['WF', 'FP', 'FF'].includes(code.slice(0, 2)) && alder >= 25 && canopy < 25) out[code] = (out[code] || 0) + W.penalty / 2;
+  }
   return out;
 }
+export const ALDER_SWAMP = ['FPn73', 'WFn74'];
 
 
 // ---------- type descriptions' landscape and soil statements vs the plot's entries ----------
