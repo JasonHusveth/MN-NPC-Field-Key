@@ -5,7 +5,7 @@
 //   3. the DNR probability key (wooded classes, LMF and EBF sections only)
 // plus floristic quality (mean C, FQI) from MNTaxa 2026 C values.
 
-export const ENGINE_VERSION = '0.18.1';
+export const ENGINE_VERSION = '0.18.2';
 
 // ---------- species keys ----------
 export function binom(name) {
@@ -146,6 +146,22 @@ export function runClassKey(plot, key, startLead = 'a', choices = {}) {
     return { path, stop: 'goto', target: chosen.go || chosen.rt };
   }
   return { path, stop: 'loop' };
+}
+
+// How often a key path like this one reached the DNR's class when DNR relevés were run through the printed keys
+// (tuning relevés, Dec 2026; cross-validated). Per-couplet rates by how the couplet was decided; the path is their product.
+export const KEY_REL = { auto: 0.92, default: 0.76, m0: 0.64, m2: 0.83, m5: 0.92, m10: 0.96, big: 0.995 };
+export function keyReliability(run, R = KEY_REL) {
+  let p = 1, close = 0, defaults = 0, couplets = 0;
+  for (const s of run.path || []) {
+    if (s.leads.length < 2 || !s.chosen) continue; couplets++;
+    if (!s.auto) continue;                                     // the user chose this lead
+    if (s.autoWhy) { p *= R.auto; continue; }
+    if (s.evidence === 0) { p *= R.default; defaults++; continue; }
+    const m = Math.abs(s.sum - s.thr); if (m <= 2) close++;
+    p *= m === 0 ? R.m0 : m <= 2 ? R.m2 : m <= 5 ? R.m5 : m <= 10 ? R.m10 : R.big;
+  }
+  return { p, close, defaults, couplets };
 }
 
 // ---------- 3. probability key ----------
@@ -637,7 +653,7 @@ export function autoLead(plot, pair) {
   const T = pair.map(L => (L.text || '').toLowerCase()), pick = (i, why) => ({ id: pair[i].id, why });
   // prairie vs savanna: trees >6 ft cover <10% vs >10%
   const iRare = T.findIndex(t => /trees? >\s*6\s*ft/.test(t) && /rare or absent/.test(t)), iTree = T.findIndex((t, i) => i !== iRare && /trees? >\s*6\s*ft/.test(t) && /present/.test(t));
-  if (iRare >= 0 && iTree >= 0) { const tc = treeCover(plot), why = `tree cover (canopy + subcanopy) about ${Math.round(tc)}%`;
+  if (iRare >= 0 && iTree >= 0) { const tc = treeCover(plot), why = `tree cover (canopy + subcanopy) entered for the plot is about ${Math.round(tc)}%; the rule is about the stand, so check for scattered trees around the plot`;
     return tc <= STRUCT_W.low ? pick(iRare, why) : tc >= STRUCT_W.high ? pick(iTree, why) : null; }
   // marsh: cattails dominant vs bulrushes or spikerushes dominant
   const iCat = T.findIndex(t => /dominated by cattails/.test(t)), iBul = T.findIndex(t => /dominated by bulrushes or spikerushes/.test(t));

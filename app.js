@@ -1,4 +1,4 @@
-import { plotIndex, keySpeciesPresent, rankClasses, rankUnits, runClassKey, runProbKey, floristicQuality, candidatesFor, keysForClass, binom, ecsLookup, distStatus, ltasNear, minerotrophic, mineroAdjust, completeness, PARAMS, structureAdjust, structureAdjust2, SAVANNA, PRAIRIE, autoTicks, groupLetter, systemPanel, scoreSystems, systemProbs, columnKey, systemClasses, stmtId, STMT_KINDS, ENGINE_VERSION } from './engine.js';
+import { plotIndex, keySpeciesPresent, rankClasses, rankUnits, runClassKey, runProbKey, floristicQuality, candidatesFor, keysForClass, binom, ecsLookup, distStatus, ltasNear, minerotrophic, mineroAdjust, completeness, PARAMS, structureAdjust, structureAdjust2, SAVANNA, PRAIRIE, autoTicks, groupLetter, systemPanel, scoreSystems, systemProbs, columnKey, systemClasses, stmtId, STMT_KINDS, keyReliability, ENGINE_VERSION } from './engine.js';
 
 // ---------------------------------------------------------------- storage (IndexedDB, saved on every change)
 const DB = 'npc-field-key', STORE = 'kv';
@@ -544,12 +544,16 @@ function resultsTab() {
   const notesHtml = fieldNotes(p, ranked, runs.map(r => r.run.result?.slice(0, 5)).filter(Boolean)).map(nt => `<div class="step chosen" style="margin-top:10px"><b>Field note (${esc(nt.author)})</b><br>${esc(nt.text)}</div>`).join('');
   const fq = floristicQuality(p, D, sec.prov, { minFQI: S.settings.minFQI, flagBelow: S.settings.flagBelow });
   const name = c => esc(comm(c)?.name || '');
+  // how dependable this key path is, from DNR relevés run through the printed keys
+  const relLine = run => { const k = keyReliability(run); if (!k.couplets) return '';
+    const why = [k.close ? `${k.close} close call${k.close > 1 ? 's' : ''}` : '', k.defaults ? `${k.defaults} couplet${k.defaults > 1 ? 's' : ''} with no key species` : ''].filter(Boolean).join(', ');
+    return `<p class="muted" style="margin-top:6px">Key path: ${k.couplets} couplet${k.couplets > 1 ? 's' : ''}${why ? ` (${why})` : ''}. Paths like this reached the DNR's class in about <b>${Math.round(k.p * 100)}%</b> of DNR relevés.</p>`; };
   // headline
   let head = '';
   if (keyed && top) head = `<div class="card" style="${band(keyed.run.result)}"><h2>Summary</h2>
     <div class="verdict">${chip(keyed.run.result)} ${name(keyed.run.result.slice(0, 5))}</div>
     <p>${agree ? `<span class="badge good">Key and probabilities agree</span> The probability ranking puts ${esc(top.code)} first at ${Math.round(top.prob * 100)}%.`
-      : `<span class="badge warn">Key and probabilities disagree</span> The key gives ${esc(keyed.run.result)}; the probability ranking puts ${esc(top.code)} first (${Math.round(top.prob * 100)}%). Check the fact sheets for both.`}</p>${keyList}${notesHtml}</div>`;
+      : `<span class="badge warn">Key and probabilities disagree</span> The key gives ${esc(keyed.run.result)}; the probability ranking puts ${esc(top.code)} first (${Math.round(top.prob * 100)}%). Check the fact sheets for both.`}</p>${relLine(keyed.run)}${keyList}${notesHtml}</div>`;
   else if (!sysKey && (sysCol.classes || []).length === 1) head = `<div class="card" style="${band(sysCol.classes[0])}"><h2>Summary</h2><div class="verdict">${chip(sysCol.classes[0])} ${name(sysCol.classes[0].slice(0, 5))}</div><p>The only class of this system in ${esc(p.section)}.</p>${keyList}${notesHtml}</div>`;
   else if (top) head = `<div class="card" style="${band(top.code)}"><h2>Summary</h2><div class="verdict">${chip(top.code)} ${name(top.code)}</div><p>Most probable class at ${Math.round(top.prob * 100)}%. ${runs.some(r => r.run.stop === 'choose') ? 'The key needs your answer below to finish.' : ''}</p>${keyList}${notesHtml}</div>`;
   // probability ranking
